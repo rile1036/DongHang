@@ -1,0 +1,6 @@
+.claude/
+node_modules/
+dist/
+*.xlsx
+eta_ranking_test.json
+avatar-sets/
