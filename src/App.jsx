@@ -10,7 +10,7 @@ import ExtraView from "./components/views/ExtraView.jsx";
 import RateModal from "./components/shared/RateModal.jsx";
 import EmptyTemplate from "./components/shared/EmptyTemplate.jsx";
 
-const APP_SCRIPT_URL = `${import.meta.env.BASE_URL}assets/app.js?v=20260826-donghang-1`;
+const APP_SCRIPT_URL = `${import.meta.env.BASE_URL}assets/app.js?v=20260827-extra-exp-buff-1`;
 
 export default function App() {
   const bootedRef = useRef(false);

@@ -388,6 +388,14 @@ const els = {
   etaLevelTable: document.querySelector("#etaLevelTable"),
   extraEtaSummaryTable: document.querySelector("#extraEtaSummaryTable"),
   extraEtaLevelTable: document.querySelector("#extraEtaLevelTable"),
+  etaWillTabButtons: document.querySelectorAll("[data-eta-will-tab]"),
+  etaWillPanels: document.querySelectorAll("[data-eta-will-panel]"),
+  etaCalcCurrent: document.querySelector("#etaCalcCurrent"),
+  etaCalcTarget: document.querySelector("#etaCalcTarget"),
+  etaCalcRangeTitle: document.querySelector("#etaCalcRangeTitle"),
+  etaCalcMaterials: document.querySelector("#etaCalcMaterials"),
+  etaCalcDays: document.querySelector("#etaCalcDays"),
+  etaCalcSources: document.querySelectorAll("[data-eta-calc-source]"),
   etaMainSections: document.querySelectorAll("#etaView > .toolbar, #etaView > .result-band, #etaView > .eta-workspace"),
   etaServerTabs: document.querySelector("#etaServerTabs"),
   etaSidebar: document.querySelector("#etaSidebar"),
@@ -937,8 +945,44 @@ function etaPrevRankMap() {
 }
 
 // ── 에타 정보 페이지 ([?] 버튼 → 조견표·레벨별 상세) ──
-const ETA_INFO_URL = "./assets/eta_info.json";
+const ETA_INFO_URL = "./assets/eta_info.json?v=20260827-eta-calc-4";
 const etaInfo = { data: null, loading: false };
+const ETA_CALC_DAILY_BY_SOURCE = {
+  will: {
+    "루이나 라피스": 10,
+    "루이나 젬마": 2,
+    "제네로 젬마": 2,
+  },
+  box: {
+    "루이나 라피스": 10,
+    "루이나 젬마": 2,
+    "제네로 젬마": 2,
+  },
+  gorge: { "루이나 젬마": 2, "제네로 젬마": 2 },
+  request: {
+    "루이나 라피스": 10,
+    "루이나 젬마": 2,
+    "제네로 젬마": 2,
+  },
+  tp: {
+    "루이나 라피스": 10,
+    "루이나 젬마": 2,
+    "제네로 젬마": 2,
+  },
+};
+
+const ETA_CALC_MATERIAL_LABELS = [
+  ["exp", "필요 경험치", "억"],
+  ["seed", "필요 Seed", "억"],
+  ["water", "경험의 정수", "개"],
+  ["루이나 라피스", "루이나 라피스", "개"],
+  ["루이나 젬마", "루이나 젬마", "개"],
+  ["제네로 젬마", "제네로 젬마", "개"],
+  ["에오니스 라피스", "에오니스 라피스", "개"],
+  ["레이티아의 시든 꽃", "레이티아의 시든 꽃", "개"],
+  ["설계자의 반지", "설계자의 반지", "개"],
+];
+const ETA_CALC_DAY_MATERIALS = new Set(["루이나 라피스", "루이나 젬마", "제네로 젬마"]);
 
 function showEtaInfoPanel(show) {
   els.etaInfoPanel.hidden = !show;
@@ -969,6 +1013,7 @@ function renderEtaInfo() {
   const { summary, levels } = etaInfo.data;
   renderEtaInfoTables(els.etaSummaryTable, els.etaLevelTable, summary, levels);
   renderEtaInfoTables(els.extraEtaSummaryTable, els.extraEtaLevelTable, summary, levels);
+  renderEtaCalculator();
 }
 
 function renderEtaInfoTables(summaryTable, levelTable, summary, levels) {
@@ -1011,6 +1056,157 @@ function renderEtaInfoTables(summaryTable, levelTable, summary, levels) {
       `).join("")}
     </tbody>
   `;
+}
+
+function etaCalcNumber(value) {
+  if (value == null || value === "" || value === "-") return 0;
+  const text = String(value).replace(/,/g, "").trim();
+  const match = text.match(/-?\d+(?:\.\d+)?/);
+  return match ? Number(match[0]) : 0;
+}
+
+function etaCalcParseSubMaterials(text) {
+  const totals = {};
+  if (!text) return totals;
+  String(text).split("+").forEach((part) => {
+    const match = part.trim().match(/^(.+?)\s+([\d,]+)개$/);
+    if (!match) return;
+    const name = match[1].trim();
+    totals[name] = (totals[name] || 0) + etaCalcNumber(match[2]);
+  });
+  return totals;
+}
+
+function etaCalcFormat(value, unit) {
+  if (!value) return "-";
+  return `${formatNumber(value)}${unit}`;
+}
+
+function etaCalcRangeLabel(range) {
+  if (!range?.min || !range?.max) return "";
+  return `Lv ${range.min}~${range.max}`;
+}
+
+function etaCalcRange() {
+  const currentValue = els.etaCalcCurrent?.value.trim() || "";
+  const targetValue = els.etaCalcTarget?.value.trim() || "";
+  if (!currentValue || !targetValue) return null;
+
+  const current = Math.min(99, Math.max(1, etaCalcNumber(currentValue)));
+  const target = Math.min(100, Math.max(current + 1, etaCalcNumber(targetValue)));
+  return { current, target };
+}
+
+function etaCalcSourceRates(sourceId) {
+  const jsonSources = Array.isArray(etaInfo.data?.calculatorSources) ? etaInfo.data.calculatorSources : [];
+  const jsonSource = jsonSources.find((source) => source.id === sourceId);
+  return jsonSource?.daily || ETA_CALC_DAILY_BY_SOURCE[sourceId] || {};
+}
+
+function etaCalcDailyRates() {
+  const totals = {};
+  els.etaCalcSources.forEach((input) => {
+    if (!input.checked) return;
+    const rates = etaCalcSourceRates(input.dataset.etaCalcSource);
+    Object.entries(rates).forEach(([name, value]) => {
+      totals[name] = (totals[name] || 0) + value;
+    });
+  });
+  return totals;
+}
+
+function renderEtaCalculator() {
+  if (!els.etaCalcMaterials || !etaInfo.data?.levels) return;
+  const range = etaCalcRange();
+
+  if (!range) {
+    if (els.etaCalcRangeTitle) els.etaCalcRangeTitle.textContent = "에타 레벨을 입력해주세요";
+    els.etaCalcMaterials.innerHTML = "";
+    if (els.etaCalcDays) els.etaCalcDays.innerHTML = "";
+    return;
+  }
+
+  const { current, target } = range;
+
+  if (els.etaCalcCurrent && els.etaCalcCurrent.value !== String(current)) els.etaCalcCurrent.value = current;
+  if (els.etaCalcTarget && els.etaCalcTarget.value !== String(target)) els.etaCalcTarget.value = target;
+  if (els.etaCalcRangeTitle) els.etaCalcRangeTitle.textContent = `${current} → ${target} 누적 재료`;
+
+  const totals = {
+    exp: 0,
+    seed: 0,
+    water: 0,
+  };
+  const materialRanges = {};
+
+  etaInfo.data.levels
+    .filter((row) => row.lv >= current && row.lv < target)
+    .forEach((row) => {
+      totals.exp += etaCalcNumber(row.exp);
+      totals.seed += etaCalcNumber(row.seed);
+      totals.water += etaCalcNumber(row.water);
+      Object.entries(etaCalcParseSubMaterials(row.sub)).forEach(([name, value]) => {
+        totals[name] = (totals[name] || 0) + value;
+        if (!materialRanges[name]) materialRanges[name] = { min: row.lv, max: row.lv };
+        materialRanges[name].min = Math.min(materialRanges[name].min, row.lv);
+        materialRanges[name].max = Math.max(materialRanges[name].max, row.lv);
+      });
+    });
+
+  const materialCards = ETA_CALC_MATERIAL_LABELS
+    .map(([key, label, unit]) => ({ key, label, unit, value: totals[key] || 0 }))
+    .filter((item) => item.value > 0 || ["exp", "seed", "water"].includes(item.key));
+
+  els.etaCalcMaterials.innerHTML = materialCards.map((item) => `
+    <div class="eta-calc-material ${["exp", "seed", "water"].includes(item.key) ? "is-primary" : "is-sub"}">
+      <span>${escapeHtml(item.label)}</span>
+      <strong>${escapeHtml(etaCalcFormat(item.value, item.unit))}</strong>
+    </div>
+  `).join("");
+
+  const dailyRates = etaCalcDailyRates();
+  const dayItems = materialCards
+    .filter((item) => item.value > 0 && ETA_CALC_DAY_MATERIALS.has(item.key))
+    .map((item) => ({
+      ...item,
+      daily: dailyRates[item.key] || 0,
+      rangeLabel: etaCalcRangeLabel(materialRanges[item.key]),
+      days: dailyRates[item.key] > 0 ? Math.ceil(item.value / dailyRates[item.key]) : null,
+    }))
+    .filter((item) => item.days);
+
+  if (!dayItems.length) {
+    els.etaCalcDays.innerHTML = "";
+    return;
+  }
+
+  const totalDays = dayItems.reduce((sum, item) => sum + (item.days || 0), 0);
+  els.etaCalcDays.innerHTML = `
+    <div class="eta-calc-divider"></div>
+    <h3>예상 소요 <strong>${formatNumber(totalDays)}일</strong></h3>
+    <div class="eta-calc-day-list">
+      ${dayItems.map((item) => `
+        <div class="eta-calc-day-row">
+          <strong>${escapeHtml(item.label)}</strong>
+          <span>${escapeHtml(item.rangeLabel)} · ${etaCalcFormat(item.value, item.unit)} ÷ 하루 ${formatNumber(item.daily)}${escapeHtml(item.unit)}</span>
+          <b>${formatNumber(item.days)}일</b>
+        </div>
+      `).join("")}
+    </div>
+  `;
+}
+
+function activateEtaWillTab(key) {
+  els.etaWillTabButtons.forEach((button) => {
+    button.classList.toggle("is-active", button.dataset.etaWillTab === key);
+  });
+  els.etaWillPanels.forEach((panel) => {
+    const isActive = panel.dataset.etaWillPanel === key;
+    panel.hidden = !isActive;
+    panel.classList.toggle("is-active", isActive);
+  });
+  if (key === "calculator" && !etaInfo.data && !etaInfo.loading) loadEtaInfo();
+  if (key === "calculator") renderEtaCalculator();
 }
 
 function renderEtaServerTabs() {
@@ -1686,6 +1882,7 @@ function activateExtraTab(key) {
   });
   if (key === "content" && !etaInfo.data && !etaInfo.loading) loadEtaInfo();
   if (key === "soul") loadSoulLink();
+  if (key === "exp-buff") loadExpBuffs();
 }
 
 // ══════════════════════════════════════════════════════════════
@@ -3199,6 +3396,21 @@ function wireEvents() {
     button.addEventListener("click", () => {
       activateExtraTab(button.dataset.extraTab);
     });
+  });
+
+  els.etaWillTabButtons.forEach((button) => {
+    button.addEventListener("click", () => {
+      activateEtaWillTab(button.dataset.etaWillTab);
+    });
+  });
+
+  [els.etaCalcCurrent, els.etaCalcTarget].forEach((input) => {
+    input?.addEventListener("input", renderEtaCalculator);
+    input?.addEventListener("change", renderEtaCalculator);
+  });
+
+  els.etaCalcSources.forEach((input) => {
+    input.addEventListener("change", renderEtaCalculator);
   });
 
   els.soulLinkBody?.addEventListener("click", (event) => {

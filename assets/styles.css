@@ -1214,7 +1214,7 @@ select {
 
 .addon-subtabs {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   max-width: 100%;
   min-width: 0;
   gap: 8px;
@@ -3491,6 +3491,16 @@ img.dmg-chk-icon {
   padding: 22px 24px 26px;
 }
 
+.exp-buff-panel {
+  overflow: hidden;
+  padding: 0 0 8px;
+}
+
+.buff-layout {
+  display: grid;
+  gap: 0;
+}
+
 .eta-will-panel h2,
 .soul-link-panel h2 {
   margin: 0 0 14px;
@@ -3502,6 +3512,192 @@ img.dmg-chk-icon {
 .soul-link-panel h3 {
   margin: 18px 0 8px;
   font-size: 16px;
+}
+
+.eta-will-tabs {
+  display: inline-flex;
+  gap: 4px;
+  padding: 3px;
+  margin: 0 0 18px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #fff;
+}
+
+.eta-will-tab {
+  min-width: 92px;
+  min-height: 32px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  padding: 0 16px;
+  color: var(--muted);
+  background: transparent;
+  font-size: 13px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.eta-will-tab:hover {
+  background: var(--panel-strong);
+}
+
+.eta-will-tab.is-active {
+  color: #fff;
+  border-color: var(--accent);
+  background: var(--accent);
+}
+
+.eta-will-section[hidden] {
+  display: none !important;
+}
+
+.eta-calc-card {
+  display: grid;
+  gap: 18px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 18px;
+  background: #fffaf0;
+}
+
+.eta-calc-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 12px 18px;
+}
+
+.eta-calc-controls .field {
+  width: min(210px, 100%);
+}
+
+.eta-calc-controls input[type="number"] {
+  min-height: 42px;
+  font-size: 18px;
+  font-weight: 800;
+  text-align: center;
+}
+
+.eta-calc-arrow {
+  padding-bottom: 10px;
+  color: var(--muted);
+  font-size: 20px;
+  font-weight: 900;
+}
+
+.eta-calc-source {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 14px;
+  min-width: min(580px, 100%);
+  padding-left: 4px;
+}
+
+.eta-calc-source strong {
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.eta-calc-source label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.eta-calc-source input {
+  width: 18px;
+  height: 18px;
+  accent-color: var(--accent);
+}
+
+.eta-calc-materials {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.eta-calc-material {
+  display: grid;
+  gap: 6px;
+  min-height: 70px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 12px;
+  background: #fff;
+}
+
+.eta-calc-material.is-primary {
+  border-color: #e1d2bb;
+  background: #fff6e6;
+}
+
+.eta-calc-material.is-sub {
+  min-height: 58px;
+  padding: 10px 12px;
+}
+
+.eta-calc-material span {
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 800;
+}
+
+.eta-calc-material strong {
+  color: var(--ink);
+  font-size: 17px;
+  font-weight: 900;
+}
+
+.eta-calc-material.is-primary strong {
+  color: var(--accent);
+}
+
+.eta-calc-material.is-sub span {
+  font-size: 12px;
+}
+
+.eta-calc-material.is-sub strong {
+  font-size: 15px;
+}
+
+.eta-calc-divider {
+  height: 1px;
+  margin: 8px 0 0;
+  background: var(--line);
+}
+
+.eta-calc-days h3 strong {
+  color: var(--accent);
+}
+
+.eta-calc-day-list {
+  display: grid;
+  gap: 8px;
+}
+
+.eta-calc-day-row {
+  display: grid;
+  grid-template-columns: 180px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 10px 12px;
+  background: #fff;
+}
+
+.eta-calc-day-row span {
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.eta-calc-day-row b {
+  font-size: 15px;
 }
 
 .info-table-stack {
@@ -4140,6 +4336,53 @@ img.dmg-chk-icon {
 }
 
 @media (max-width: 560px) {
+  .eta-will-tabs {
+    width: 100%;
+  }
+
+  .eta-will-tab {
+    flex: 1 1 0;
+    min-width: 0;
+  }
+
+  .eta-calc-card {
+    padding: 14px;
+  }
+
+  .eta-calc-controls {
+    display: grid;
+    grid-template-columns: 1fr;
+    align-items: stretch;
+  }
+
+  .eta-calc-controls .field {
+    width: 100%;
+  }
+
+  .eta-calc-arrow {
+    padding: 0;
+    text-align: center;
+  }
+
+  .eta-calc-source {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 8px;
+  }
+
+  .eta-calc-materials {
+    grid-template-columns: 1fr;
+  }
+
+  .eta-calc-day-row {
+    grid-template-columns: 1fr;
+    gap: 4px;
+  }
+
+  .eta-calc-day-row b {
+    justify-self: start;
+  }
+
   #etaView .result-band {
     padding: 8px 10px;
   }
@@ -4665,6 +4908,16 @@ img.dmg-chk-icon {
 
 #extraView .addon-titlebar {
   background: #fffaf0;
+}
+
+#extraView .addon-subtabs {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+#extraView .addon-tab {
+  min-width: 0;
+  padding: 0 8px;
+  font-size: 13px;
 }
 
 #extraView .addon-window,
