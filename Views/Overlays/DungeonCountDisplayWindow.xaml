@@ -1,0 +1,32 @@
+﻿<ov:ToastWindowBase x:Class="TWChatOverlay.Views.DungeonCountDisplayWindow"
+        xmlns:ov="clr-namespace:TWChatOverlay.Views"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        MinWidth="320"
+        SizeToContent="WidthAndHeight"
+        UseLayoutRounding="True"
+        WindowStyle="None"
+        AllowsTransparency="True"
+        Background="Transparent"
+        ResizeMode="NoResize"
+        ShowInTaskbar="False"
+        Topmost="True"
+        ShowActivated="False"
+        Opacity="0">
+    <ov:ToastCard Header="던전 입장 횟수"
+                  BorderBrush="{DynamicResource OverlayInfoAccentBrush}"
+                  MouseLeftButtonDown="RootBorder_MouseLeftButtonDown">
+        <ov:ToastCard.Leading>
+            <Image x:Name="MessageIcon"
+                   Width="26" Height="26"
+                   Margin="0,0,10,0"
+                   RenderOptions.BitmapScalingMode="NearestNeighbor"
+                   Visibility="Collapsed"/>
+        </ov:ToastCard.Leading>
+        <TextBlock x:Name="MessageTextBlock"
+                   Foreground="{DynamicResource TextBrush}"
+                   FontSize="18"
+                   FontWeight="Bold"
+                   TextTrimming="CharacterEllipsis"/>
+    </ov:ToastCard>
+</ov:ToastWindowBase>

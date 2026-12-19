@@ -1,0 +1,42 @@
+﻿<ov:ToastWindowBase x:Class="TWChatOverlay.Views.ItemDropToastWindow"
+        xmlns:ov="clr-namespace:TWChatOverlay.Views"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        MinWidth="320"
+        MaxWidth="640"
+        SizeToContent="WidthAndHeight"
+        UseLayoutRounding="True"
+        WindowStyle="None"
+        AllowsTransparency="True"
+        Background="Transparent"
+        ResizeMode="NoResize"
+        ShowInTaskbar="False"
+        Topmost="True"
+        ShowActivated="False">
+    <ov:ToastCard x:Name="Card"
+                  Header="아이템 획득"
+                  HeaderBrush="{DynamicResource OverlayMutedTextBrush}"
+                  Padding="18,7,16,8">
+        <ov:ToastCard.Leading>
+            <Border x:Name="ItemIconBox"
+                    Width="38"
+                    Height="38"
+                    Margin="0,0,10,0"
+                    CornerRadius="6"
+                    BorderThickness="1"
+                    BorderBrush="{DynamicResource OverlayStrongBorderBrush}"
+                    Background="{DynamicResource OverlayBuffTileBackgroundBrush}"
+                    Visibility="Collapsed">
+                <Image x:Name="ItemIcon"
+                       Width="30"
+                       Height="30"
+                       Stretch="Uniform"/>
+            </Border>
+        </ov:ToastCard.Leading>
+        <TextBlock x:Name="ItemNameText"
+                   Foreground="{DynamicResource TextBrush}"
+                   FontSize="16"
+                   FontWeight="SemiBold"
+                   TextTrimming="CharacterEllipsis"/>
+    </ov:ToastCard>
+</ov:ToastWindowBase>

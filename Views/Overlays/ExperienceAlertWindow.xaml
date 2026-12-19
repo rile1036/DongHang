@@ -1,0 +1,41 @@
+﻿<ov:OverlayWindowBase x:Class="TWChatOverlay.Views.ExperienceAlertWindow"
+        xmlns:ov="clr-namespace:TWChatOverlay.Views"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:services="clr-namespace:TWChatOverlay.Services"
+        MinWidth="320"
+        MaxWidth="640"
+        SizeToContent="WidthAndHeight"
+        UseLayoutRounding="True"
+        WindowStyle="None"
+        AllowsTransparency="True"
+        Background="Transparent"
+        services:DarkScope.IsOn="True"
+        ResizeMode="NoResize"
+        ShowInTaskbar="False"
+        Topmost="True"
+        ShowActivated="False">
+    <ov:ToastCard Header="경험치 누적"
+                  BorderBrush="{DynamicResource OverlayWarningBorderBrush}"
+                  Padding="16,7,12,8"
+                  MouseLeftButtonDown="RootBorder_MouseLeftButtonDown">
+        <ov:ToastCard.Trailing>
+            <StackPanel Orientation="Horizontal" Margin="16,0,0,0">
+                <Button Content="설정"
+                        Click="EditButton_Click"
+                        Foreground="{DynamicResource TextBrush}"
+                        Style="{StaticResource OverlayChipButtonStyle}"
+                        ToolTip="누적 알림 ON/OFF와 저장된 누적 경험치를 바로 수정합니다"/>
+                <Button Content="닫기"
+                        Margin="4,0,0,0"
+                        Click="CloseButton_Click"
+                        Style="{StaticResource OverlayChipButtonStyle}"/>
+            </StackPanel>
+        </ov:ToastCard.Trailing>
+        <TextBlock x:Name="MessageTextBlock"
+                   TextTrimming="CharacterEllipsis"
+                   Foreground="{DynamicResource TextBrush}"
+                   FontSize="16"
+                   FontWeight="SemiBold"/>
+    </ov:ToastCard>
+</ov:OverlayWindowBase>

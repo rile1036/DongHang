@@ -1,0 +1,769 @@
+﻿using System;
+using System.Collections.ObjectModel;
+using System.Linq;
+using System.Windows;
+using System.Windows.Input;
+using System.Windows.Media;
+using TWChatOverlay.Models;
+using TWChatOverlay.Services;
+
+namespace TWChatOverlay.ViewModels
+{
+    /// <summary>
+    /// 설정 관리 ViewModel
+    /// </summary>
+    public class SettingsViewModel : ViewModelBase
+    {
+        private readonly ChatSettings _settings;
+        private readonly Action<string>? _onColorsUpdated;
+        private readonly Action? _onExit;
+        private readonly Action? _onSettingsReset;
+        private readonly Action? _onSettingsReplaced;
+        private readonly Func<System.Threading.Tasks.Task<bool>>? _onManualLogReload;
+        private bool _isManualLogReloadRunning;
+        private bool _isManualUpdateRunning;
+
+        public ICommand ColorPickCommand { get; }
+        public ICommand InitSettingsCommand { get; }
+        public ICommand ExitAppCommand { get; }
+        public ICommand ManualUpdateCommand { get; }
+        public ICommand ManualLogReloadCommand { get; }
+        public ICommand ApplyHotkeysCommand { get; }
+
+        #region Properties
+
+        public ObservableCollection<string> AvailableFonts { get; }
+
+        /// <summary>
+        /// 부수 효과가 없는 단순 설정은 화면이 이 원본에 바로 바인딩한다 (예: {Binding Settings.ShowNormal}).
+        /// ChatSettings가 PropertyChanged를 올리고 MainWindow가 그 알림으로 디바운스 저장하므로 여기서 다시 알리거나 저장하지 않는다.
+        /// 아래 남은 속성들은 세터에 추가 동작(다시 그리기·창 열기·서비스 호출·되비춤)이 있어 뷰모델에 둔다.
+        /// </summary>
+        public ChatSettings Settings => _settings;
+
+        public bool EnableDebugLogging
+        {
+            get => _settings.EnableDebugLogging;
+            set
+            {
+                if (_settings.EnableDebugLogging != value)
+                {
+                    _settings.EnableDebugLogging = value;
+                    AppLogger.IsEnabled = value;
+                    OnPropertyChanged();
+                }
+            }
+        }
+
+        /// <summary>각 줄 앞에 [일반]/[팀]/[클럽]/[시스템] 종류 말머리 표시.</summary>
+        public bool ShowCategoryPrefix
+        {
+            get => _settings.ShowCategoryPrefix;
+            set
+            {
+                if (_settings.ShowCategoryPrefix != value)
+                {
+                    _settings.ShowCategoryPrefix = value;
+                    OnPropertyChanged();
+                    _onColorsUpdated?.Invoke("CategoryPrefix"); // 열린 채팅창 즉시 다시 그리기
+                }
+            }
+        }
+
+        /// <summary>알림 표시 위치 통합: 켜면 모든 알림이 한 위치에 쌓이고, 끄면 종류별 위치에 각각 표시.</summary>
+        public bool UnifiedToastStack
+        {
+            get => _settings.UnifiedToastStack;
+            set
+            {
+                if (_settings.UnifiedToastStack == value) return;
+                _settings.UnifiedToastStack = value;
+                OnPropertyChanged();
+                // 통합이면 알림들이 한 자리를 쓰므로 목록도 통합 항목 하나로 바뀐다
+                RebuildWindowPositions();
+            }
+        }
+
+        #region 창 위치
+
+        /// <summary>
+        /// 창마다 지금 저장된 좌표와 0,0 되돌리기 버튼. 창을 화면 밖으로 끌고 나가 잡을 수 없게 됐을 때 쓴다.
+        /// 알림 표시 위치 통합이 켜져 있으면 알림들은 통합 항목 하나로 묶여 보인다.
+        /// </summary>
+        public ObservableCollection<WindowPositionRowViewModel> WindowPositions { get; } = new();
+
+        private void RebuildWindowPositions()
+        {
+            WindowPositions.Clear();
+            foreach (WindowPositionEntry entry in WindowPositionCatalog.VisibleFor(_settings))
+                WindowPositions.Add(new WindowPositionRowViewModel(_settings, entry, OnWindowPositionChanged));
+        }
+
+        /// <summary>창을 옮긴 뒤. 옮기는 일은 각 줄이 그 창에만 하고, 여기서는 저장만 한다.</summary>
+        private void OnWindowPositionChanged() => SaveSettings();
+
+        /// <summary>목록의 좌표 표시를 지금 설정값으로 다시 읽는다. 창을 끌어 옮긴 뒤 목록을 열 때 쓴다.</summary>
+        public void RefreshWindowPositions()
+        {
+            foreach (WindowPositionRowViewModel row in WindowPositions)
+                row.Refresh();
+        }
+
+        /// <summary>창 위치를 담는 설정 이름인지. 메인 채팅창만 예전 이름(LineMargin)을 쓴다.</summary>
+        private static bool IsWindowPositionProperty(string? name)
+            => !string.IsNullOrEmpty(name)
+            && (name.EndsWith("Left", StringComparison.Ordinal)
+                || name.EndsWith("Top", StringComparison.Ordinal)
+                || name == nameof(ChatSettings.LineMargin));
+
+        #endregion
+
+        public double ShoutToastFontSize
+        {
+            get => _settings.ShoutToastFontSize;
+            set
+            {
+                if (!_settings.ShoutToastFontSize.Equals(value))
+                {
+                    _settings.ShoutToastFontSize = value;
+                    OnPropertyChanged();
+                    AppServices.Get<ShoutToastService>().ApplyFontSize(value);
+                }
+            }
+        }
+
+        // 항목별 색상 동기화: 켜면 줄 색을 따르고, 끄면 색 버튼으로 개별 지정
+        public bool SenderIdColorSync
+        {
+            get => _settings.SenderIdColorSync;
+            set { if (_settings.SenderIdColorSync == value) return; _settings.SenderIdColorSync = value; OnPropertyChanged(); OnPropertyChanged(nameof(SenderIdColorEditable)); _onColorsUpdated?.Invoke("Decoration"); }
+        }
+
+        public bool EtaLevelColorSync
+        {
+            get => _settings.EtaLevelColorSync;
+            set { if (_settings.EtaLevelColorSync == value) return; _settings.EtaLevelColorSync = value; OnPropertyChanged(); OnPropertyChanged(nameof(EtaLevelColorEditable)); _onColorsUpdated?.Invoke("Decoration"); }
+        }
+
+        public bool EtaCharacterColorSync
+        {
+            get => _settings.EtaCharacterColorSync;
+            set { if (_settings.EtaCharacterColorSync == value) return; _settings.EtaCharacterColorSync = value; OnPropertyChanged(); OnPropertyChanged(nameof(EtaCharacterColorEditable)); _onColorsUpdated?.Invoke("Decoration"); }
+        }
+
+        public bool TimestampColorSync
+        {
+            get => _settings.TimestampColorSync;
+            set { if (_settings.TimestampColorSync == value) return; _settings.TimestampColorSync = value; OnPropertyChanged(); OnPropertyChanged(nameof(TimestampColorEditable)); _onColorsUpdated?.Invoke("Decoration"); }
+        }
+
+        public bool IdTagColorSync
+        {
+            get => _settings.IdTagColorSync;
+            set { if (_settings.IdTagColorSync == value) return; _settings.IdTagColorSync = value; OnPropertyChanged(); OnPropertyChanged(nameof(IdTagColorEditable)); _onColorsUpdated?.Invoke("Decoration"); }
+        }
+
+        /// <summary>클럽 보스 공지 색 동기화: 켜면 클럽 색을 따르고, 끄면 전용 색을 쓴다.</summary>
+        public bool ClubBossColorSync
+        {
+            get => _settings.ClubBossColorSync;
+            set { if (_settings.ClubBossColorSync == value) return; _settings.ClubBossColorSync = value; OnPropertyChanged(); OnPropertyChanged(nameof(ClubBossColorEditable)); _onColorsUpdated?.Invoke("Decoration"); }
+        }
+
+        public Brush EtaLevelRange1Color => StringToBrush(_settings.EtaLevelRange1Color);
+        public Brush EtaLevelRange2Color => StringToBrush(_settings.EtaLevelRange2Color);
+        public Brush EtaLevelRange3Color => StringToBrush(_settings.EtaLevelRange3Color);
+        public Brush EtaLevelRange4Color => StringToBrush(_settings.EtaLevelRange4Color);
+        public Brush EtaLevelRange5Color => StringToBrush(_settings.EtaLevelRange5Color);
+        public Brush EtaLevelRange6Color => StringToBrush(_settings.EtaLevelRange6Color);
+
+        public bool SenderIdColorEditable => !_settings.SenderIdColorSync;
+        public bool EtaLevelColorEditable => !_settings.EtaLevelColorSync;
+        public bool EtaCharacterColorEditable => !_settings.EtaCharacterColorSync;
+        public bool TimestampColorEditable => !_settings.TimestampColorSync;
+        public bool IdTagColorEditable => !_settings.IdTagColorSync;
+        public bool ClubBossColorEditable => !_settings.ClubBossColorSync;
+
+        public Brush ClubBossColor => StringToBrush(_settings.ClubBossColor);
+
+        public Brush SenderIdColor => StringToBrush(_settings.SenderIdColor);
+        public Brush EtaCharacterColor => StringToBrush(_settings.EtaCharacterColor);
+        public Brush TimestampColor => StringToBrush(_settings.TimestampColor);
+        public Brush IdTagColor => StringToBrush(_settings.IdTagColor);
+
+        public Brush NormalColor => StringToBrush(_settings.NormalColor);
+        public Brush TeamColor => StringToBrush(_settings.TeamColor);
+        public Brush ClubColor => StringToBrush(_settings.ClubColor);
+        public Brush FreeShoutColor => StringToBrush(_settings.FreeShoutColor);
+        public Brush PaidShoutColor => StringToBrush(_settings.PaidShoutColor);
+        public Brush NoticeShoutColor => StringToBrush(_settings.NoticeShoutColor);
+        public Brush SystemColor => StringToBrush(_settings.SystemColor);
+
+        // 단축키: HotKeySettingsService가 충돌 정리 후 이 이름들로 OnPropertyChanged를 올리므로 뷰모델 속성으로 둔다
+        public string ExitHotKey
+        {
+            get => _settings.ExitHotKey;
+            set
+            {
+                if (_settings.ExitHotKey == value) return;
+                _settings.ExitHotKey = value;
+                OnPropertyChanged();
+            }
+        }
+
+        public string ToggleOverlayHotKey
+        {
+            get => _settings.ToggleOverlayHotKey;
+            set
+            {
+                if (_settings.ToggleOverlayHotKey == value) return;
+                _settings.ToggleOverlayHotKey = value;
+                OnPropertyChanged();
+            }
+        }
+
+        public string ToggleDailyWeeklyContentHotKey
+        {
+            get => _settings.ToggleDailyWeeklyContentHotKey;
+            set
+            {
+                if (_settings.ToggleDailyWeeklyContentHotKey == value) return;
+                _settings.ToggleDailyWeeklyContentHotKey = value;
+                OnPropertyChanged();
+            }
+        }
+
+        public string ToggleSettingsHotKey
+        {
+            get => _settings.ToggleSettingsHotKey;
+            set
+            {
+                if (_settings.ToggleSettingsHotKey == value) return;
+                _settings.ToggleSettingsHotKey = value;
+                OnPropertyChanged();
+            }
+        }
+
+        public string ToggleTrayAllHotKey
+        {
+            get => _settings.ToggleTrayAllHotKey;
+            set
+            {
+                if (_settings.ToggleTrayAllHotKey == value) return;
+                _settings.ToggleTrayAllHotKey = value;
+                OnPropertyChanged();
+            }
+        }
+
+        public string ToggleUnlockHotKey
+        {
+            get => _settings.ToggleUnlockHotKey;
+            set
+            {
+                if (_settings.ToggleUnlockHotKey == value) return;
+                _settings.ToggleUnlockHotKey = value;
+                OnPropertyChanged();
+            }
+        }
+
+        public string ToggleTimerHotKey
+        {
+            get => _settings.ToggleTimerHotKey;
+            set
+            {
+                if (_settings.ToggleTimerHotKey == value) return;
+                _settings.ToggleTimerHotKey = value;
+                OnPropertyChanged();
+            }
+        }
+
+        public string ToggleHuntRecordHotKey
+        {
+            get => _settings.ToggleHuntRecordHotKey;
+            set
+            {
+                if (_settings.ToggleHuntRecordHotKey == value) return;
+                _settings.ToggleHuntRecordHotKey = value;
+                OnPropertyChanged();
+            }
+        }
+
+        public string ToggleWeeklyStatsHotKey
+        {
+            get => _settings.ToggleWeeklyStatsHotKey;
+            set
+            {
+                if (_settings.ToggleWeeklyStatsHotKey == value) return;
+                _settings.ToggleWeeklyStatsHotKey = value;
+                OnPropertyChanged();
+            }
+        }
+
+        public string ToggleItemCalendarHotKey
+        {
+            get => _settings.ToggleItemCalendarHotKey;
+            set
+            {
+                if (_settings.ToggleItemCalendarHotKey == value) return;
+                _settings.ToggleItemCalendarHotKey = value;
+                OnPropertyChanged();
+            }
+        }
+
+        public string ToggleShoutLogHotKey
+        {
+            get => _settings.ToggleShoutLogHotKey;
+            set
+            {
+                if (_settings.ToggleShoutLogHotKey == value) return;
+                _settings.ToggleShoutLogHotKey = value;
+                OnPropertyChanged();
+            }
+        }
+
+        public string ToggleMemoHotKey
+        {
+            get => _settings.ToggleMemoHotKey;
+            set
+            {
+                if (_settings.ToggleMemoHotKey == value) return;
+                _settings.ToggleMemoHotKey = value;
+                OnPropertyChanged();
+            }
+        }
+
+        public string OpenWebDbHotKey
+        {
+            get => _settings.OpenWebDbHotKey;
+            set
+            {
+                if (_settings.OpenWebDbHotKey == value) return;
+                _settings.OpenWebDbHotKey = value;
+                OnPropertyChanged();
+            }
+        }
+
+        public bool Clone1Enabled
+        {
+            get => _settings.ChatCloneWindow1IsOpen;
+            set => SetCloneEnabled(1, value);
+        }
+
+        public bool Clone2Enabled
+        {
+            get => _settings.ChatCloneWindow2IsOpen;
+            set => SetCloneEnabled(2, value);
+        }
+
+        private void SetCloneEnabled(int slot, bool enabled)
+        {
+            bool current = slot == 1 ? _settings.ChatCloneWindow1IsOpen : _settings.ChatCloneWindow2IsOpen;
+            if (current == enabled) return;
+
+            if (enabled)
+            {
+                Views.ChatCloneWindow.TryRestore(_settings, slot);
+            }
+            else
+            {
+                foreach (var clone in Application.Current.Windows.OfType<Views.ChatCloneWindow>().ToList())
+                {
+                    if (clone.Slot == slot)
+                    {
+                        try { clone.Close(); } catch { }
+                    }
+                }
+            }
+
+            OnPropertyChanged(slot == 1 ? nameof(Clone1Enabled) : nameof(Clone2Enabled));
+        }
+
+        // 서브 채팅창 폰트: 비어 있으면 메인 폰트로 보여 주고(폴백), 크기는 범위를 잘라 넣는다
+        public string Clone1FontFamily
+        {
+            get => string.IsNullOrWhiteSpace(_settings.ChatCloneWindow1FontFamily) ? _settings.FontFamily : _settings.ChatCloneWindow1FontFamily;
+            set
+            {
+                string next = value ?? string.Empty;
+                if (_settings.ChatCloneWindow1FontFamily == next) return;
+                _settings.ChatCloneWindow1FontFamily = next;
+                OnPropertyChanged();
+            }
+        }
+
+        public double Clone1FontSize
+        {
+            get => _settings.ChatCloneWindow1FontSize ?? _settings.FontSize;
+            set
+            {
+                double next = System.Math.Clamp(value, 10.0, 28.0);
+                if (System.Math.Abs((_settings.ChatCloneWindow1FontSize ?? 0) - next) < 0.001) return;
+                _settings.ChatCloneWindow1FontSize = next;
+                OnPropertyChanged();
+            }
+        }
+
+        public string Clone2FontFamily
+        {
+            get => string.IsNullOrWhiteSpace(_settings.ChatCloneWindow2FontFamily) ? _settings.FontFamily : _settings.ChatCloneWindow2FontFamily;
+            set
+            {
+                string next = value ?? string.Empty;
+                if (_settings.ChatCloneWindow2FontFamily == next) return;
+                _settings.ChatCloneWindow2FontFamily = next;
+                OnPropertyChanged();
+            }
+        }
+
+        public double Clone2FontSize
+        {
+            get => _settings.ChatCloneWindow2FontSize ?? _settings.FontSize;
+            set
+            {
+                double next = System.Math.Clamp(value, 10.0, 28.0);
+                if (System.Math.Abs((_settings.ChatCloneWindow2FontSize ?? 0) - next) < 0.001) return;
+                _settings.ChatCloneWindow2FontSize = next;
+                OnPropertyChanged();
+            }
+        }
+
+        /// <summary>메인·서브 채팅창과 자동으로 뜨는 창을 함께 조절하는 통합 불투명도.</summary>
+        public double OverlayOpacityPercent
+        {
+            get => _settings.OverlayOpacityPercent;
+            set
+            {
+                if (Math.Abs(_settings.OverlayOpacityPercent - value) < 0.001) return;
+                AppServices.Get<IOverlayOpacityService>().SetGroupOpacity(OverlayOpacityService.GroupShared, value);
+                OnPropertyChanged();
+            }
+        }
+
+        #endregion
+
+        public SettingsViewModel(ChatSettings settings, Action<string>? onColorsUpdated = null,
+                                 Action? onExit = null, Action? onSettingsReset = null,
+                                 Action? onHotKeysChanged = null,
+                                 Func<System.Threading.Tasks.Task<bool>>? onManualLogReload = null,
+                                 Action? onSettingsReplaced = null)
+        {
+            _settings = settings ?? throw new ArgumentNullException(nameof(settings));
+            _onColorsUpdated = onColorsUpdated;
+            _onExit = onExit;
+            _onSettingsReset = onSettingsReset;
+            _onSettingsReplaced = onSettingsReplaced;
+            // onHotKeysChanged: 단축키 재등록은 MainWindow가 ChatSettings 변경 라우트로 이미 하므로 여기서는 쓰지 않는다
+            _onManualLogReload = onManualLogReload;
+
+            RebuildWindowPositions();
+
+            ColorPickCommand = new RelayCommand<string?>(ExecuteColorPick);
+            InitSettingsCommand = new RelayCommand<object?>(_ => ExecuteInitSettings());
+            ExitAppCommand = new RelayCommand<object?>(_ => ExecuteExitApp());
+            ManualUpdateCommand = new RelayCommand<object?>(async _ => await ExecuteManualUpdateAsync(), _ => !_isManualUpdateRunning);
+            ManualLogReloadCommand = new RelayCommand<object?>(async _ => await ExecuteManualLogReloadAsync());
+            ApplyHotkeysCommand = new RelayCommand<object?>(_ => ExecuteApplyHotkeys());
+
+            AvailableFonts = new ObservableCollection<string>(FontService.GetAvailableFonts());
+            _settings.PropertyChanged += SettingsOnPropertyChanged;
+            AppLogger.Info("SettingsViewModel initialized.");
+        }
+
+        private void SettingsOnPropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+        {
+            // 창을 끌어 옮기면 그 창이 좌표를 설정에 쓴다 — "창 위치" 목록의 표시를 따라가게 한다
+            if (IsWindowPositionProperty(e.PropertyName))
+                RefreshWindowPositions();
+
+            // 이름이 비어 있으면 설정이 통째로 바뀐 것(프로필 불러오기·초기화)이다. 화면 값을 전부 다시 읽는다.
+            if (string.IsNullOrEmpty(e.PropertyName))
+            {
+                OnPropertyChanged(nameof(ShoutToastFontSize));
+                OnPropertyChanged(nameof(Clone1Enabled));
+                OnPropertyChanged(nameof(Clone2Enabled));
+                RebuildWindowPositions();
+                NotifyAllSettingsChanged();
+            }
+            else if (e.PropertyName == nameof(ChatSettings.ShoutToastFontSize))
+            {
+                // 잠금 해제 인스펙터에서 바꾼 값을 설정 화면 슬라이더에도 반영
+                OnPropertyChanged(nameof(ShoutToastFontSize));
+            }
+            else if (e.PropertyName == nameof(ChatSettings.ChatCloneWindow1IsOpen))
+            {
+                OnPropertyChanged(nameof(Clone1Enabled));
+            }
+            else if (e.PropertyName == nameof(ChatSettings.ChatCloneWindow2IsOpen))
+            {
+                OnPropertyChanged(nameof(Clone2Enabled));
+            }
+        }
+
+        /// <summary>
+        /// 색상 선택 명령어
+        /// </summary>
+        private void ExecuteColorPick(string? colorType)
+        {
+            if (string.IsNullOrEmpty(colorType)) return;
+
+            var currentBrush = colorType switch
+            {
+                "Normal" => NormalColor,
+                "Team" => TeamColor,
+                "Club" => ClubColor,
+                "ShoutFree" => FreeShoutColor,
+                "ShoutPaid" => PaidShoutColor,
+                "ShoutNotice" => NoticeShoutColor,
+                "System" => SystemColor,
+                "EtaCharacter" => EtaCharacterColor,
+                "Timestamp" => TimestampColor,
+                "IdTag" => IdTagColor,
+                "SenderId" => SenderIdColor,
+                "ClubBoss" => ClubBossColor,
+                "EtaLevelRange1" => EtaLevelRange1Color,
+                "EtaLevelRange2" => EtaLevelRange2Color,
+                "EtaLevelRange3" => EtaLevelRange3Color,
+                "EtaLevelRange4" => EtaLevelRange4Color,
+                "EtaLevelRange5" => EtaLevelRange5Color,
+                "EtaLevelRange6" => EtaLevelRange6Color,
+                _ => null
+            };
+
+            Color initial = currentBrush is SolidColorBrush brush ? brush.Color : Colors.White;
+            if (NativeColorDialog.TryPick(initial, out Color picked))
+            {
+                string hex = $"#{picked.R:X2}{picked.G:X2}{picked.B:X2}";
+                _settings.UpdateColor(colorType, hex);
+                AppLogger.Info($"Updated color setting '{colorType}' to {hex}.");
+
+                OnPropertyChanged(nameof(NormalColor));
+                OnPropertyChanged(nameof(TeamColor));
+                OnPropertyChanged(nameof(ClubColor));
+                OnPropertyChanged(nameof(FreeShoutColor));
+                OnPropertyChanged(nameof(PaidShoutColor));
+                OnPropertyChanged(nameof(NoticeShoutColor));
+                OnPropertyChanged(nameof(SystemColor));
+                OnPropertyChanged(nameof(EtaCharacterColor));
+                OnPropertyChanged(nameof(TimestampColor));
+                OnPropertyChanged(nameof(IdTagColor));
+                OnPropertyChanged(nameof(SenderIdColor));
+                OnPropertyChanged(nameof(ClubBossColor));
+                OnPropertyChanged(nameof(EtaLevelRange1Color));
+                OnPropertyChanged(nameof(EtaLevelRange2Color));
+                OnPropertyChanged(nameof(EtaLevelRange3Color));
+                OnPropertyChanged(nameof(EtaLevelRange4Color));
+                OnPropertyChanged(nameof(EtaLevelRange5Color));
+                OnPropertyChanged(nameof(EtaLevelRange6Color));
+
+                _onColorsUpdated?.Invoke(colorType);
+            }
+        }
+
+        /// <summary>
+        /// 설정 초기화
+        /// </summary>
+        private void ExecuteInitSettings()
+        {
+            // 배포에 동봉된 공장 기본 설정(기본 프로필)이 있으면 그 값으로, 없으면 코드 기본값으로
+            var factoryDefaults = ConfigService.TryLoadFactoryDefaults();
+            if (factoryDefaults != null)
+            {
+                AppLogger.Warn("Resetting settings to factory default profile.");
+                _settings.ApplyFrom(factoryDefaults);
+            }
+            else
+            {
+                AppLogger.Warn("Resetting settings to default values.");
+                _settings.ResetToDefault();
+            }
+
+            NotifyAllSettingsChanged();
+            SaveSettings();
+            _onSettingsReset?.Invoke();
+        }
+
+        /// <summary>
+        /// 설정 마법사 최초 실행 시 공장 기본 설정(Defaults\DefaultSettings.json)을 시작값으로 적용한다.
+        /// 이미 지정된 채팅 로그 경로는 유지한다.
+        /// </summary>
+        public bool ApplyFactoryDefaultsForWizard()
+        {
+            var factoryDefaults = ConfigService.TryLoadFactoryDefaults();
+            if (factoryDefaults == null)
+                return false;
+
+            return ApplySettingsSnapshot(factoryDefaults, "factory defaults (setup wizard)");
+        }
+
+        /// <summary>현재 설정 전체를 프로필로 저장.</summary>
+        public bool SaveProfile(string name) => SettingsProfileService.Save(name, _settings);
+
+        /// <summary>프로필을 불러와 현재 설정에 통째로 적용하고 앱 전체를 갱신한다. (설정 초기화와 같은 경로)</summary>
+        public bool LoadProfile(string name)
+            => SettingsProfileService.TryLoad(name, out var loaded) && ApplySettingsSnapshot(loaded, $"profile '{name}'");
+
+        /// <summary>임의의 프로필(.json) 파일을 불러와 적용한다.</summary>
+        public bool LoadProfileFromFile(string path)
+            => SettingsProfileService.TryLoadFile(path, out var loaded) && ApplySettingsSnapshot(loaded, $"file '{path}'");
+
+        /// <summary>현 시점 설정 전체를 파일로 내보낸다.</summary>
+        public bool ExportCurrentSettings(string path)
+            => SettingsProfileService.ExportToFile(path, _settings);
+
+        /// <summary>
+        /// 불러온 설정을 현재 설정에 통째로 적용한다. 프로필/파일에는 이 PC의 실행 상태
+        /// (마법사 완료 여부, 시작 로그 읽기 플래그, 채팅 로그 경로, 디버그 로깅)가 함께 저장되어 있으므로
+        /// 그 값들은 덮어쓰지 않고 현재 것을 유지한다. 설정 초기화와 달리 마법사는 띄우지 않는다.
+        /// </summary>
+        private bool ApplySettingsSnapshot(ChatSettings loaded, string source)
+        {
+            bool wizardCompleted = _settings.InitialSetupWizardCompleted;
+            bool startupLogReadCanceled = _settings.StartupLogReadCanceled;
+            bool startupBootstrapCompleted = _settings.StartupTodayOnlyBootstrapCompleted;
+            string chatLogFolderPath = _settings.ChatLogFolderPath ?? string.Empty;
+            bool enableDebugLogging = _settings.EnableDebugLogging;
+
+            _settings.ApplyFrom(loaded);
+
+            _settings.InitialSetupWizardCompleted = wizardCompleted;
+            _settings.StartupLogReadCanceled = startupLogReadCanceled;
+            _settings.StartupTodayOnlyBootstrapCompleted = startupBootstrapCompleted;
+            if (!string.IsNullOrWhiteSpace(chatLogFolderPath))
+                _settings.ChatLogFolderPath = chatLogFolderPath;
+            _settings.EnableDebugLogging = enableDebugLogging;
+
+            AppLogger.Info($"Settings snapshot applied from {source}.");
+            NotifyAllSettingsChanged();
+            SaveSettings();
+            (_onSettingsReplaced ?? _onSettingsReset)?.Invoke();
+            return true;
+        }
+
+        /// <summary>설정을 통째로 바꾼 뒤(초기화/프로필) 바인딩·오버레이 상태를 일괄 갱신한다.</summary>
+        private void NotifyAllSettingsChanged()
+        {
+            var opacity = AppServices.Get<IOverlayOpacityService>();
+            opacity.Apply(_settings.OverlayOpacityPercent);
+            opacity.ApplyToOpenWindows();
+            opacity.NotifyAllGroupsChanged();
+            // 빈 이름 = 이 뷰모델의 모든 속성. 바인딩이 색·토글·단축키 등을 전부 다시 읽는다.
+            OnPropertyChanged(string.Empty);
+        }
+
+        /// <summary>
+        /// 단축키 칸을 Esc로 비웠을 때. 중복만 정리하고 저장은 디바운스에 맡긴다.
+        /// 단축키 재등록은 ChatSettings 변경 → MainWindow 라우트(ApplyHotKeys)가 이미 하므로 여기서 다시 하지 않는다.
+        /// </summary>
+        private void ExecuteApplyHotkeys()
+        {
+            try
+            {
+                HotKeySettingsService.NormalizeDuplicates(_settings, OnPropertyChanged);
+                SaveSettings();
+            }
+            catch (Exception ex) { AppLogger.Warn("Hotkey settings normalize failed.", ex); }
+
+            AppLogger.Info("Hotkey settings applied.");
+        }
+
+        /// <summary>
+        /// 프로그램 종료
+        /// </summary>
+        private void ExecuteExitApp()
+        {
+            AppLogger.Warn("Exit command invoked from settings view.");
+            _onExit?.Invoke();
+        }
+
+        private async System.Threading.Tasks.Task ExecuteManualUpdateAsync()
+        {
+            if (_isManualUpdateRunning)
+                return;
+
+            _isManualUpdateRunning = true;
+            CommandManager.InvalidateRequerySuggested();
+
+            try
+            {
+                var result = await AppServices.Get<IUpdateService>().CheckForUpdateAsync(forceInstallLatest: true, showNoUpdateMessage: true);
+                if (result == UpdateCheckResult.Failed)
+                {
+                    DialogService.Show("업데이트 확인/적용 중 오류가 발생했습니다.", "수동 업데이트", MessageBoxButton.OK, MessageBoxImage.Warning);
+                }
+            }
+            catch (Exception ex)
+            {
+                AppLogger.Warn("Manual update failed.", ex);
+                DialogService.Show("수동 업데이트 중 오류가 발생했습니다.", "수동 업데이트", MessageBoxButton.OK, MessageBoxImage.Warning);
+            }
+            finally
+            {
+                _isManualUpdateRunning = false;
+                CommandManager.InvalidateRequerySuggested();
+            }
+        }
+
+        private async System.Threading.Tasks.Task ExecuteManualLogReloadAsync()
+        {
+            if (_isManualLogReloadRunning)
+                return;
+
+            if (_onManualLogReload == null)
+            {
+                DialogService.Show("로그 다시 읽기 기능을 사용할 수 없습니다.", "로그 다시 읽기", MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
+
+            _isManualLogReloadRunning = true;
+            try
+            {
+                bool success = await _onManualLogReload.Invoke();
+                if (!success)
+                {
+                    DialogService.Show("로그 다시 읽기를 완료하지 못했습니다. 로그 경로 또는 초기화 상태를 확인해주세요.", "로그 다시 읽기", MessageBoxButton.OK, MessageBoxImage.Warning);
+                }
+            }
+            catch (Exception ex)
+            {
+                AppLogger.Warn("Manual log reload failed.", ex);
+                DialogService.Show("로그 다시 읽기 중 오류가 발생했습니다.", "로그 다시 읽기", MessageBoxButton.OK, MessageBoxImage.Warning);
+            }
+            finally
+            {
+                _isManualLogReloadRunning = false;
+            }
+        }
+
+        /// <summary>
+        /// 설정 저장
+        /// </summary>
+        private void SaveSettings()
+        {
+            // 같은 호출을 다시 해 봐야 결과가 같으므로 재시도하지 않는다 (SaveDeferred는 타이머만 다시 건다)
+            try { ConfigService.SaveDeferred(_settings); }
+            catch (Exception ex) { AppLogger.Warn("Deferred settings save failed.", ex); }
+        }
+
+        /// <summary>
+        /// Hex 색상 문자열을 Brush로 변환
+        /// </summary>
+        private static readonly BrushConverter SharedBrushConverter = new();
+
+        private static Brush StringToBrush(string hex)
+        {
+            try
+            {
+                return SharedBrushConverter.ConvertFromString(hex) as SolidColorBrush ?? Brushes.White;
+            }
+            catch
+            {
+                return Brushes.White;
+            }
+        }
+
+        public void ResolveHotKeyConflict(string targetPropertyName, string? hotKeyValue)
+        {
+            HotKeySettingsService.ResolveConflict(_settings, targetPropertyName, hotKeyValue, OnPropertyChanged);
+        }
+    }
+}

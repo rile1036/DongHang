@@ -1,0 +1,26 @@
+﻿<ov:OverlayWindowBase x:Class="TWChatOverlay.Views.MemoTextOnlyWindow"
+        xmlns:ov="clr-namespace:TWChatOverlay.Views"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:services="clr-namespace:TWChatOverlay.Services"
+        WindowStyle="None"
+        AllowsTransparency="True"
+        Background="Transparent"
+        services:DarkScope.IsOn="True"
+        Topmost="True"
+        ShowInTaskbar="False"
+        Width="420"
+        Height="540">
+    <Border x:Name="OverlayBackground" Background="Transparent" MouseLeftButtonDown="Border_MouseLeftButtonDown">
+        <!-- 글 상자: 글 크기에 맞춘 어두운 반투명 상자 (모서리 4).
+             문단마다 TextBlock 한 줄, 글자 서식은 편집 창 그대로 (MemoRichText.Render) -->
+        <Border x:Name="MemoBox"
+                Margin="8"
+                CornerRadius="4"
+                HorizontalAlignment="Left"
+                VerticalAlignment="Top"
+                TextElement.Foreground="White">
+            <StackPanel x:Name="MemoLines"/>
+        </Border>
+    </Border>
+</ov:OverlayWindowBase>
